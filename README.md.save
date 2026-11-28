@@ -1,0 +1,11 @@
+# Online Auction
+
+Hệ thống đấu giá trực tuyến.
+
+## Công nghệ dự kiến
+- ASP.NET Core Web API
+- RESTful API
+- SignalR
+- RabbitMQ
+- gRPC
+
