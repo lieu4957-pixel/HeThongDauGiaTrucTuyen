@@ -1,8 +1,9 @@
-
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.SignalR;
 
 var builder = WebApplication.CreateBuilder(args);
 
+builder.Services.AddSignalR();
 builder.Services.AddOpenApi();
 
 var app = builder.Build();
@@ -12,22 +13,13 @@ if (app.Environment.IsDevelopment())
     app.MapOpenApi();
 }
 
-// Danh sách phiên đấu giá
 var auctions = new List<Auction>();
 
-// =============================
-// 1. XEM DANH SÁCH PHIÊN ĐẤU GIÁ
-// GET /auctions
-// =============================
 app.MapGet("/auctions", () =>
 {
     return Results.Ok(auctions);
 });
 
-// =============================
-// 2. XEM CHI TIẾT PHIÊN ĐẤU GIÁ
-// GET /auctions/{id}
-// =============================
 app.MapGet("/auctions/{id:int}", (int id) =>
 {
     var auction = auctions.FirstOrDefault(a => a.Id == id);
@@ -43,10 +35,6 @@ app.MapGet("/auctions/{id:int}", (int id) =>
     return Results.Ok(auction);
 });
 
-// =============================
-// 3. TẠO PHIÊN ĐẤU GIÁ
-// POST /auctions
-// =============================
 app.MapPost("/auctions", ([FromBody] CreateAuctionRequest request) =>
 {
     if (string.IsNullOrWhiteSpace(request.ProductName))
@@ -84,7 +72,8 @@ app.MapPost("/auctions", ([FromBody] CreateAuctionRequest request) =>
         EndTime = request.EndTime,
         StartPrice = request.StartPrice,
         CurrentPrice = request.StartPrice,
-        BidHistory = new List<AuctionBid>()
+        BidHistory = new List<AuctionBid>(),
+        IsClosed = false
     };
 
     auctions.Add(auction);
@@ -95,83 +84,103 @@ app.MapPost("/auctions", ([FromBody] CreateAuctionRequest request) =>
     );
 });
 
-// =============================
-// 4. ĐẶT GIÁ
-// POST /auctions/{id}/bids
-// =============================
-app.MapPost("/auctions/{id:int}/bids",
-    (int id, [FromBody] PlaceBidRequest request) =>
-{
-    var auction = auctions.FirstOrDefault(a => a.Id == id);
-
-    if (auction == null)
+app.MapPost(
+    "/auctions/{id:int}/bids",
+    async (
+        int id,
+        [FromBody] PlaceBidRequest request,
+        IHubContext<AuctionHub> hub) =>
     {
-        return Results.NotFound(new
+        var auction = auctions.FirstOrDefault(a => a.Id == id);
+
+        if (auction == null)
         {
-            message = "Không tìm thấy phiên đấu giá."
-        });
-    }
+            return Results.NotFound(new
+            {
+                message = "Không tìm thấy phiên đấu giá."
+            });
+        }
 
-    if (string.IsNullOrWhiteSpace(request.BidderName))
-    {
-        return Results.BadRequest(new
+        if (auction.IsClosed)
         {
-            message = "Tên người đặt giá không được để trống."
-        });
-    }
+            return Results.BadRequest(new
+            {
+                message = "Phiên đấu giá đã đóng."
+            });
+        }
 
-    if (request.Amount <= auction.CurrentPrice)
-    {
-        return Results.BadRequest(new
+        if (string.IsNullOrWhiteSpace(request.BidderName))
         {
-            message = "Giá đặt phải cao hơn giá hiện tại."
-        });
-    }
+            return Results.BadRequest(new
+            {
+                message = "Tên người đặt giá không được để trống."
+            });
+        }
 
-    var now = DateTime.Now;
-
-    if (now < auction.StartTime)
-    {
-        return Results.BadRequest(new
+        if (request.Amount <= auction.CurrentPrice)
         {
-            message = "Phiên đấu giá chưa bắt đầu."
-        });
-    }
+            return Results.BadRequest(new
+            {
+                message = "Giá đặt phải cao hơn giá hiện tại."
+            });
+        }
 
-    if (now >= auction.EndTime)
-    {
-        return Results.BadRequest(new
+        var now = DateTime.Now;
+
+        if (now < auction.StartTime)
         {
-            message = "Phiên đấu giá đã kết thúc."
-        });
+            return Results.BadRequest(new
+            {
+                message = "Phiên đấu giá chưa bắt đầu."
+            });
+        }
+
+        if (now >= auction.EndTime)
+        {
+            auction.IsClosed = true;
+
+            return Results.BadRequest(new
+            {
+                message = "Phiên đấu giá đã kết thúc."
+            });
+        }
+
+        var bid = new AuctionBid
+        {
+            Id = auction.BidHistory.Count == 0
+                ? 1
+                : auction.BidHistory.Max(b => b.Id) + 1,
+
+            BidderName = request.BidderName,
+            Amount = request.Amount,
+            BidTime = now
+        };
+
+        auction.BidHistory.Add(bid);
+
+        auction.CurrentPrice = request.Amount;
+
+        await hub.Clients
+            .Group($"auction_{id}")
+            .SendAsync(
+                "BidReceived",
+                new
+                {
+                    auctionId = id,
+                    bidderName = bid.BidderName,
+                    amount = bid.Amount,
+                    bidTime = bid.BidTime,
+                    currentPrice = auction.CurrentPrice
+                }
+            );
+
+        return Results.Created(
+            $"/auctions/{id}/bids",
+            bid
+        );
     }
+);
 
-    var bid = new AuctionBid
-    {
-        Id = auction.BidHistory.Count == 0
-            ? 1
-            : auction.BidHistory.Max(b => b.Id) + 1,
-
-        BidderName = request.BidderName,
-        Amount = request.Amount,
-        BidTime = now
-    };
-
-    auction.BidHistory.Add(bid);
-
-    // Cập nhật giá hiện tại
-    auction.CurrentPrice = request.Amount;
-
-    return Results.Created(
-        $"/auctions/{id}/bids",
-        bid
-    );
-});
-
-// =============================
-// 5. XEM LỊCH SỬ ĐẶT GIÁ
-// GET /auctions/{id}/bids
-// =============================
 app.MapGet("/auctions/{id:int}/bids", (int id) =>
 {
     var auction = auctions.FirstOrDefault(a => a.Id == id);
@@ -184,10 +193,12 @@ app.MapGet("/auctions/{id:int}/bids", (int id) =>
         });
     }
 
-    return Results.Ok(auction.BidHistory);
+    return Results.Ok(
+        auction.BidHistory.OrderByDescending(b => b.BidTime)
+    );
 });
-// Đóng phiên đấu giá
-app.MapPost("/auctions/{id:int}/close", (int id) =>
+
+app.MapGet("/auctions/{id:int}/winner", (int id) =>
 {
     var auction = auctions.FirstOrDefault(a => a.Id == id);
 
@@ -199,35 +210,7 @@ app.MapPost("/auctions/{id:int}/close", (int id) =>
         });
     }
 
-    auction.IsClosed = true;
-
-    var winner = auction.BidHistory
-        .OrderByDescending(b => b.Amount)
-        .FirstOrDefault();
-
-    return Results.Ok(new
-    {
-        message = "Đã đóng phiên đấu giá.",
-        auctionId = auction.Id,
-        winner = winner?.BidderName,
-        winningPrice = winner?.Amount
-    });
-});
-
-// Xem kết quả phiên đấu giá
-app.MapGet("/auctions/{id:int}/result", (int id) =>
-{
-    var auction = auctions.FirstOrDefault(a => a.Id == id);
-
-    if (auction == null)
-    {
-        return Results.NotFound(new
-        {
-            message = "Không tìm thấy phiên đấu giá."
-        });
-    }
-
-    if (!auction.IsClosed)
+    if (DateTime.Now < auction.EndTime && !auction.IsClosed)
     {
         return Results.BadRequest(new
         {
@@ -248,11 +231,10 @@ app.MapGet("/auctions/{id:int}/result", (int id) =>
     });
 });
 
+app.MapHub<AuctionHub>("/auctionHub");
+
 app.Run();
 
-// =============================
-// MODEL PHIÊN ĐẤU GIÁ
-// =============================
 public class Auction
 {
     public int Id { get; set; }
@@ -269,12 +251,10 @@ public class Auction
 
     public List<AuctionBid> BidHistory { get; set; }
         = new List<AuctionBid>();
+
     public bool IsClosed { get; set; } = false;
 }
 
-// =============================
-// MODEL LỊCH SỬ ĐẶT GIÁ
-// =============================
 public class AuctionBid
 {
     public int Id { get; set; }
@@ -286,9 +266,6 @@ public class AuctionBid
     public DateTime BidTime { get; set; }
 }
 
-// =============================
-// DTO TẠO PHIÊN ĐẤU GIÁ
-// =============================
 public class CreateAuctionRequest
 {
     public string ProductName { get; set; } = "";
@@ -300,9 +277,6 @@ public class CreateAuctionRequest
     public decimal StartPrice { get; set; }
 }
 
-// =============================
-// DTO ĐẶT GIÁ
-// =============================
 public class PlaceBidRequest
 {
     public string BidderName { get; set; } = "";
