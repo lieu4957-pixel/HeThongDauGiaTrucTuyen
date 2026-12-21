@@ -1,0 +1,619 @@
+
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Hệ thống đấu giá trực tuyến</title>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/microsoft-signalr/10.0.0/signalr.min.js"></script>
+
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            padding: 20px;
+            background: #eef2f9;
+            font-family: Arial, sans-serif;
+            color: #202938;
+        }
+
+        .container {
+            max-width: 750px;
+            margin: 20px auto;
+            padding: 28px;
+            background: white;
+            border-radius: 22px;
+            box-shadow: 0 5px 25px #00000012;
+        }
+
+        h1 {
+            text-align: center;
+            color: #17233c;
+            font-size: 28px;
+        }
+
+        h2 {
+            margin-top: 28px;
+            font-size: 22px;
+            color: #17233c;
+        }
+
+        input {
+            width: 100%;
+            padding: 16px;
+            margin: 8px 0;
+            border: 1px solid #ccd2dc;
+            border-radius: 10px;
+            font-size: 17px;
+        }
+
+        button {
+            width: 100%;
+            padding: 16px;
+            margin: 7px 0;
+            border: none;
+            border-radius: 10px;
+            background: #2862e8;
+            color: white;
+            font-size: 17px;
+            font-weight: bold;
+            cursor: pointer;
+        }
+
+        button:disabled {
+            background: #9aa9bd;
+        }
+
+        .status {
+            padding: 15px;
+            margin: 18px 0;
+            border-radius: 10px;
+            background: #e4eaf4;
+            font-size: 17px;
+        }
+
+        .price {
+            padding: 20px;
+            margin: 15px 0;
+            background: #eaf1ff;
+            border-radius: 12px;
+            text-align: center;
+        }
+
+        .price strong {
+            display: block;
+            margin-top: 10px;
+            color: #205be0;
+            font-size: 28px;
+        }
+
+        .message-box {
+            padding: 18px;
+            min-height: 180px;
+            max-height: 350px;
+            overflow-y: auto;
+            background: #101a30;
+            border-radius: 12px;
+            color: #91e0bd;
+            font-size: 16px;
+        }
+
+        .message {
+            margin: 10px 0 18px;
+            overflow-wrap: anywhere;
+        }
+
+        .bid-item {
+            padding: 14px;
+            margin: 10px 0;
+            border: 1px solid #e0e5ed;
+            border-radius: 10px;
+        }
+
+        .section {
+            margin-top: 25px;
+            padding-top: 10px;
+            border-top: 1px solid #ddd;
+        }
+
+        @media (max-width: 500px) {
+            body {
+                padding: 10px;
+            }
+
+            .container {
+                padding: 20px;
+            }
+
+            h1 {
+                font-size: 24px;
+            }
+        }
+    </style>
+</head>
+
+<body>
+
+<div class="container">
+
+    <h1>HỆ THỐNG ĐẤU GIÁ TRỰC TUYẾN</h1>
+
+    <div class="status" id="status">
+        Trạng thái: Chưa kết nối SignalR
+    </div>
+
+    <h2>1. Kết nối phiên đấu giá</h2>
+
+    <input
+        type="number"
+        id="auctionId"
+        value="1"
+        min="1"
+        placeholder="Mã phiên đấu giá">
+
+    <button onclick="connectSignalR()">
+        Kết nối SignalR
+    </button>
+
+    <button onclick="joinAuction()">
+        Tham gia phiên đấu giá
+    </button>
+
+    <button onclick="leaveAuction()">
+        Rời phiên đấu giá
+    </button>
+
+    <div class="section">
+
+        <h2>2. Thông tin phiên đấu giá</h2>
+
+        <button onclick="loadAuction()">
+            Tải thông tin phiên đấu giá
+        </button>
+
+        <div class="price">
+            Giá hiện tại
+            <strong id="currentPrice">0 VNĐ</strong>
+        </div>
+
+        <div id="auctionInfo">
+            Chưa tải thông tin phiên đấu giá.
+        </div>
+
+    </div>
+
+    <div class="section">
+
+        <h2>3. Đặt giá đấu</h2>
+
+        <input
+            type="text"
+            id="bidderName"
+            placeholder="Nhập tên người đặt giá">
+
+        <input
+            type="number"
+            id="bidAmount"
+            placeholder="Nhập số tiền muốn đặt"
+            min="1">
+
+        <button onclick="placeBid()">
+            XÁC NHẬN ĐẶT GIÁ
+        </button>
+
+    </div>
+
+    <div class="section">
+
+        <h2>4. Lịch sử đặt giá</h2>
+
+        <button onclick="loadBidHistory()">
+            Tải lịch sử đặt giá
+        </button>
+
+        <div id="bidHistory">
+            Chưa có dữ liệu.
+        </div>
+
+    </div>
+
+    <div class="section">
+
+        <h2>5. Gửi thông báo</h2>
+
+        <input
+            type="text"
+            id="notification"
+            placeholder="Nhập nội dung thông báo">
+
+        <button onclick="sendNotification()">
+            Gửi thông báo
+        </button>
+
+    </div>
+
+    <div class="section">
+
+        <h2>6. Thông báo từ máy chủ</h2>
+
+        <div class="message-box" id="serverMessages">
+        </div>
+
+    </div>
+
+</div>
+
+<script>
+
+    let connection = null;
+    let joinedAuctionId = null;
+
+    const statusElement = document.getElementById("status");
+
+    function getAuctionId() {
+        return Number(document.getElementById("auctionId").value);
+    }
+
+    function formatMoney(value) {
+        return Number(value).toLocaleString("vi-VN") + " VNĐ";
+    }
+
+    function addMessage(message) {
+        const box = document.getElementById("serverMessages");
+
+        const item = document.createElement("div");
+        item.className = "message";
+
+        const time = new Date().toLocaleTimeString("vi-VN");
+
+        item.textContent = time + " - " + message;
+
+        box.prepend(item);
+    }
+
+    function setStatus(message) {
+        statusElement.textContent = "Trạng thái: " + message;
+    }
+
+    async function connectSignalR() {
+
+        try {
+
+            if (connection &&
+                connection.state === signalR.HubConnectionState.Connected) {
+
+                addMessage("SignalR đã được kết nối.");
+                return;
+            }
+
+            connection = new signalR.HubConnectionBuilder()
+                .withUrl("/auctionHub")
+                .withAutomaticReconnect()
+                .build();
+
+            connection.on("JoinedAuction", function (auctionId) {
+                joinedAuctionId = auctionId;
+
+                addMessage("Đã tham gia phiên đấu giá: " + auctionId);
+            });
+
+            connection.on("LeftAuction", function (auctionId) {
+                joinedAuctionId = null;
+
+                addMessage("Đã rời phiên đấu giá: " + auctionId);
+            });
+
+            connection.on("ReceiveMessage", function (auctionId, message) {
+                addMessage("Phiên " + auctionId + ": " + message);
+            });
+
+            connection.on("BidAccepted", function (bid) {
+
+                document.getElementById("currentPrice").textContent =
+                    formatMoney(bid.currentPrice);
+
+                addMessage(
+                    "Có giá đấu mới! Người đặt: " +
+                    bid.bidderName +
+                    " - Giá: " +
+                    formatMoney(bid.amount)
+                );
+
+                loadBidHistory();
+            });
+
+            connection.onreconnecting(function () {
+                setStatus("Đang kết nối lại SignalR...");
+            });
+
+            connection.onreconnected(function () {
+                setStatus("Đã kết nối lại SignalR");
+
+                addMessage("Kết nối SignalR đã được khôi phục.");
+            });
+
+            connection.onclose(function () {
+                setStatus("Đã ngắt kết nối SignalR");
+            });
+
+            await connection.start();
+
+            setStatus("Đã kết nối SignalR thành công");
+
+            addMessage("Kết nối đến AuctionHub thành công.");
+
+        } catch (error) {
+
+            setStatus("Kết nối thất bại");
+
+            addMessage("Lỗi kết nối: " + error.message);
+        }
+    }
+
+    async function joinAuction() {
+
+        const auctionId = getAuctionId();
+
+        if (!Number.isInteger(auctionId) || auctionId <= 0) {
+            addMessage("Mã phiên đấu giá không hợp lệ.");
+            return;
+        }
+
+        if (!connection ||
+            connection.state !== signalR.HubConnectionState.Connected) {
+
+            addMessage("Vui lòng kết nối SignalR trước.");
+            return;
+        }
+
+        try {
+
+            await connection.invoke("JoinAuction", auctionId);
+
+            await loadAuction();
+            await loadBidHistory();
+
+            addMessage("Đã gửi yêu cầu tham gia phiên " + auctionId);
+
+        } catch (error) {
+
+            addMessage("Lỗi tham gia phiên: " + error.message);
+        }
+    }
+
+    async function leaveAuction() {
+
+        if (!connection ||
+            connection.state !== signalR.HubConnectionState.Connected) {
+
+            addMessage("SignalR chưa kết nối.");
+            return;
+        }
+
+        if (joinedAuctionId === null) {
+            addMessage("Bạn chưa tham gia phiên đấu giá nào.");
+            return;
+        }
+
+        try {
+
+            const auctionId = joinedAuctionId;
+
+            await connection.invoke("LeaveAuction", auctionId);
+
+            addMessage("Đã gửi yêu cầu rời phiên " + auctionId);
+
+        } catch (error) {
+
+            addMessage("Lỗi rời phiên: " + error.message);
+        }
+    }
+
+    async function loadAuction() {
+
+        const auctionId = getAuctionId();
+
+        try {
+
+            const response = await fetch("/auctions/" + auctionId);
+
+            const data = await response.json();
+
+            if (!response.ok) {
+                throw new Error(data.message || "Không tải được phiên đấu giá.");
+            }
+
+            document.getElementById("currentPrice").textContent =
+                formatMoney(data.currentPrice);
+
+            document.getElementById("auctionInfo").innerHTML = "";
+
+            const info = document.createElement("div");
+
+            info.className = "bid-item";
+
+            const name = document.createElement("p");
+            name.textContent = "Sản phẩm: " + data.productName;
+
+            const start = document.createElement("p");
+            start.textContent = "Giá khởi điểm: " + formatMoney(data.startPrice);
+
+            const startTime = document.createElement("p");
+            startTime.textContent = "Bắt đầu: " +
+                new Date(data.startTime).toLocaleString("vi-VN");
+
+            const endTime = document.createElement("p");
+            endTime.textContent = "Kết thúc: " +
+                new Date(data.endTime).toLocaleString("vi-VN");
+
+            info.append(name, start, startTime, endTime);
+
+            document.getElementById("auctionInfo").appendChild(info);
+
+            addMessage("Đã tải thông tin phiên đấu giá " + auctionId);
+
+        } catch (error) {
+
+            addMessage("Lỗi tải phiên đấu giá: " + error.message);
+        }
+    }
+
+    async function placeBid() {
+
+        const auctionId = getAuctionId();
+
+        const bidderName =
+            document.getElementById("bidderName").value.trim();
+
+        const amount =
+            Number(document.getElementById("bidAmount").value);
+
+        if (!bidderName) {
+            addMessage("Vui lòng nhập tên người đặt giá.");
+            return;
+        }
+
+        if (!Number.isFinite(amount) || amount <= 0) {
+            addMessage("Giá đặt phải lớn hơn 0.");
+            return;
+        }
+
+        try {
+
+            const response = await fetch(
+                "/auctions/" + auctionId + "/bids",
+                {
+                    method: "POST",
+
+                    headers: {
+                        "Content-Type": "application/json"
+                    },
+
+                    body: JSON.stringify({
+                        bidderName: bidderName,
+                        amount: amount
+                    })
+                }
+            );
+
+            const data = await response.json();
+
+            if (!response.ok) {
+                throw new Error(data.message || "Đặt giá thất bại.");
+            }
+
+            addMessage(
+                "Đặt giá thành công: " + formatMoney(data.amount)
+            );
+
+            document.getElementById("bidAmount").value = "";
+
+            await loadAuction();
+            await loadBidHistory();
+
+        } catch (error) {
+
+            addMessage("Không thể đặt giá: " + error.message);
+        }
+    }
+
+    async function loadBidHistory() {
+
+        const auctionId = getAuctionId();
+
+        try {
+
+            const response = await fetch(
+                "/auctions/" + auctionId + "/bids"
+            );
+
+            const bids = await response.json();
+
+            if (!response.ok) {
+                throw new Error(bids.message || "Không tải được lịch sử.");
+            }
+
+            const history = document.getElementById("bidHistory");
+
+            history.innerHTML = "";
+
+            if (bids.length === 0) {
+
+                history.textContent = "Chưa có người đặt giá.";
+
+                return;
+            }
+
+            bids.slice().reverse().forEach(function (bid) {
+
+                const item = document.createElement("div");
+
+                item.className = "bid-item";
+
+                const bidder = document.createElement("p");
+                bidder.textContent = "Người đặt: " + bid.bidderName;
+
+                const amount = document.createElement("p");
+                amount.textContent = "Giá đặt: " + formatMoney(bid.amount);
+
+                const time = document.createElement("p");
+                time.textContent = "Thời gian: " +
+                    new Date(bid.bidTime).toLocaleString("vi-VN");
+
+                item.append(bidder, amount, time);
+
+                history.appendChild(item);
+            });
+
+        } catch (error) {
+
+            addMessage("Lỗi lịch sử đặt giá: " + error.message);
+        }
+    }
+
+    async function sendNotification() {
+
+        const auctionId = getAuctionId();
+
+        const message =
+            document.getElementById("notification").value.trim();
+
+        if (!message) {
+            addMessage("Vui lòng nhập nội dung thông báo.");
+            return;
+        }
+
+        if (!connection ||
+            connection.state !== signalR.HubConnectionState.Connected) {
+
+            addMessage("Vui lòng kết nối SignalR trước.");
+            return;
+        }
+
+        try {
+
+            await connection.invoke(
+                "SendTestMessage",
+                auctionId,
+                message
+            );
+
+            document.getElementById("notification").value = "";
+
+            addMessage("Đã gửi yêu cầu thông báo đến phiên " + auctionId);
+
+        } catch (error) {
+
+            addMessage("Lỗi gửi thông báo: " + error.message);
+        }
+    }
+
+</script>
+
+</body>
+</html>
+0
