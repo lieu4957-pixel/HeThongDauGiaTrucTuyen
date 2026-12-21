@@ -1,8 +1,11 @@
 using Auction.Api.Data;
 using Auction.Api.Hubs;
 using Auction.Api.Models;
+using Auction.Contracts;
+using Grpc.Net.Client;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
+using ProtoBuf.Grpc.Client;
 
 try
 {
@@ -14,6 +17,10 @@ try
     builder.Services.AddSignalR();
     builder.Services.AddOpenApi();
     builder.Services.AddDbContext<AuctionDbContext>(o => o.UseSqlite($"Data Source={dbPath}"));
+
+    var grpcUrl = builder.Configuration["BidValidation:Url"] ?? "http://127.0.0.1:5033";
+    var grpcChannel = GrpcChannel.ForAddress(grpcUrl);
+    builder.Services.AddSingleton(grpcChannel.CreateGrpcService<IBidValidationService>());
 
     var app = builder.Build();
 
@@ -72,6 +79,7 @@ try
         int id,
         PlaceBidRequest request,
         AuctionDbContext db,
+        IBidValidationService validator,
         IHubContext<AuctionHub> hub) =>
     {
         if (string.IsNullOrWhiteSpace(request.BidderName))
@@ -87,18 +95,36 @@ try
 
             var now = DateTime.Now;
 
-            if (now < auction.StartTime)
-                return Results.BadRequest(new { message = "Phiên đấu giá chưa bắt đầu." });
-
-            if (auction.IsClosed || now >= auction.EndTime)
+            if (!auction.IsClosed && now >= auction.EndTime)
             {
                 auction.IsClosed = true;
                 await db.SaveChangesAsync();
-                return Results.BadRequest(new { message = "Phiên đấu giá đã kết thúc." });
             }
 
-            if (request.Amount <= auction.CurrentPrice)
-                return Results.BadRequest(new { message = "Giá đặt phải cao hơn giá hiện tại." });
+            ValidateBidReply reply;
+            try
+            {
+                reply = await validator.ValidateAsync(new ValidateBidRequest
+                {
+                    AuctionId = id,
+                    BidderName = request.BidderName.Trim(),
+                    Amount = request.Amount,
+                    CurrentPrice = auction.CurrentPrice,
+                    StartTime = auction.StartTime,
+                    EndTime = auction.EndTime,
+                    IsClosed = auction.IsClosed
+                });
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine("LOI GRPC: " + ex.Message);
+                return Results.Json(
+                    new { message = "Dịch vụ kiểm tra giá (gRPC) không khả dụng." },
+                    statusCode: StatusCodes.Status503ServiceUnavailable);
+            }
+
+            if (!reply.IsValid)
+                return Results.BadRequest(new { message = reply.Message });
 
             var bid = new AuctionBid
             {
